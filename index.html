@@ -117,14 +117,14 @@ async function load(){
   sb.from('products').select('*').eq('active',true).order('name'),sb.from('stock').select('*'),
   sb.from('units').select('product_id,imei').eq('status','in_stock'),sb.from('staff').select('*').order('created_at'),
   sb.from('settings').select('*'),sb.from('sales').select('*').order('ts',{ascending:false}).limit(300),
-  sb.from('moves').select('*').order('ts',{ascending:false}).limit(150),sb.from('attendance').select('*').order('t_in',{ascending:false}).limit(60),
+  sb.from('moves').select('*').order('ts',{ascending:false}).limit(150),sb.from('attendance').select('*').order('t_in',{ascending:false}).limit(600),
   can()?sb.from('costs').select('*'):{data:[]},boss()?sb.from('sale_items').select('*').order('id',{ascending:false}).limit(2000):{data:[]},
-  ME.role=='admin'?sb.from('audit').select('*').order('ts',{ascending:false}).limit(60):{data:[]}]);
+  ME.role=='admin'?sb.from('audit').select('*').order('ts',{ascending:false}).limit(60):{data:[]},boss()?sb.rpc('report_summary'):{data:null}]);
  const bad=r.find(x=>x.error);if(bad)toast(bad.error.message);
- const[p,s,u,st,se,sa,mv,at,co,si,au]=r.map(x=>x.data||[]);
+ const[p,s,u,st,se,sa,mv,at,co,si,au,sm]=r.map(x=>x.data||[]);
  const stk={},cost={},im={};s.forEach(x=>stk[x.product_id]=x.qty);co.forEach(x=>cost[x.product_id]=x.cost);u.forEach(x=>(im[x.product_id]=im[x.product_id]||[]).push(x.imei));
  p.forEach(x=>{x.qty=stk[x.id]||0;x.cost=cost[x.id]??null;x.imeis=im[x.id]||[]});
- D={p,st,cfg:Object.fromEntries(se.map(x=>[x.k,x.v])),sa,mv,at,si,au}}
+ D={p,st,cfg:Object.fromEntries(se.map(x=>[x.k,x.v])),sa,mv,at,si,au,sm:Array.isArray(sm)?{}:sm}}
 let rt;function subscribe(){
  if(rt)return;let t;
  const f=()=>{clearTimeout(t);t=setTimeout(async()=>{if(!ME||$('#dlg').open||/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;await load();render()},700)};
@@ -140,11 +140,11 @@ function keep(el){const p=el.selectionStart;render();const n=$('#app input');n.f
 const profit=sid=>D.si.filter(i=>i.sale_id==sid).reduce((a,i)=>a+i.qty*(i.price-i.cost),0);
 function dash(){
  const d=new Date();d.setHours(0,0,0,0);const t0=+d,ts=s=>new Date(s.ts).getTime();
- const cost=D.p.reduce((a,p)=>a+(p.cost||0)*p.qty,0),ret=D.p.reduce((a,p)=>a+p.price*p.qty,0),td=D.sa.filter(s=>ts(s)>=t0),L=D.p.filter(low);
- const days=[...Array(7)].map((_,i)=>{const a=t0-(6-i)*864e5;return{l:new Date(a).toLocaleDateString('en-GB',{weekday:'short'}),v:D.sa.filter(s=>ts(s)>=a&&ts(s)<a+864e5).reduce((x,s)=>x+s.total,0)}});
+ const cost=D.p.reduce((a,p)=>a+(p.cost||0)*p.qty,0),ret=D.p.reduce((a,p)=>a+p.price*p.qty,0),L=D.p.filter(low),S=D.sm||{},td=S.today||{total:0,n:0};
+ const days=S.days||[];
  const mx=Math.max(1,...days.map(x=>x.v));
  return`<div class="grid"><div class="card"><div class="k">Stock value (cost)</div><div class="v">${fmt(cost)}</div></div><div class="card"><div class="k">Retail value</div><div class="v">${fmt(ret)}</div></div>
- <div class="card"><div class="k">Today\u2019s sales</div><div class="v">${fmt(td.reduce((a,s)=>a+s.total,0))}</div><div class="mut">${td.length} sales \u00b7 profit ${fmt(td.reduce((a,s)=>a+profit(s.id),0))}</div></div>
+ <div class="card"><div class="k">Today\u2019s sales</div><div class="v">${fmt(td.total)}</div><div class="mut">${td.n} sales \u00b7 profit ${fmt(S.today_profit)}</div></div>
  <div class="card"><div class="k">Needs restock</div><div class="v" style="color:${L.length?'var(--bad)':'var(--ok)'}">${L.length}</div></div></div>
  <div class="two"><div class="card"><b>Sales, last 7 days</b><div class="chart" style="margin-top:12px">${days.map(x=>`<div><i style="height:${x.v/mx*90}px"></i>${x.l}</div>`).join('')}</div></div>
  <div class="card"><b>Low and out of stock</b>${L.length?`<div class="scroll"><table>${L.map(p=>`<tr><td>${th(p.photo)}${esc(p.name)}</td><td><span class="tag ${p.qty?'low':'out'}">${p.qty} left</span></td><td class="n">min ${p.min}</td></tr>`).join('')}</table></div><p><a class="btn s" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent((D.cfg.shop||'B-Tech')+' restock list:\n'+L.map(p=>`- ${p.name}: have ${p.qty}`).join('\n'))}">Share restock list on WhatsApp</a></p>`:'<p class="mut">Everything is above its reorder level.</p>'}</div></div>`}
@@ -207,7 +207,7 @@ function team(){
  const hrs=id=>D.at.filter(a=>a.user_id==id&&new Date(a.t_in)>=m0).reduce((x,a)=>x+((a.t_out?new Date(a.t_out):Date.now())-new Date(a.t_in))/36e5,0);
  const open=D.at.find(a=>a.user_id==ME.id&&!a.t_out),att=D.at.filter(a=>boss()||a.user_id==ME.id).slice(0,15);
  return`<div class="card"><b>My shift</b><p>${open?'On shift since '+dt(open.t_in):'Not clocked in'}</p><button class="btn" onclick="clock()">${open?'Clock out':'Clock in'}</button><p class="mut">This month: ${hrs(ME.id).toFixed(1)} h</p></div>
- ${boss()?`<div class="card scroll"><b>Employees</b><table><tr><th>Name</th><th>Role</th><th>Status</th><th class="n">Sales (month)</th><th class="n">Hours</th><th></th></tr>${D.st.map(e=>{const on=D.at.some(a=>a.user_id==e.id&&!a.t_out);return`<tr><td><b>${esc(e.name)}</b><br><span class="mut">${esc(e.email)}</span></td><td>${RL[e.role]}</td><td><span class="tag ${!e.active?'low':on?'ok':''}">${!e.active?'Needs approval':on?'On shift':'Off'}</span></td><td class="n">${fmt(D.sa.filter(s=>s.uid==e.id&&new Date(s.ts)>=m0).reduce((a,s)=>a+s.total,0))}</td><td class="n">${hrs(e.id).toFixed(1)}</td><td>${isA?`<button class="btn g s" onclick="empDlg('${e.id}')">${e.active?'Edit':'Approve'}</button>`:''}</td></tr>`}).join('')}</table></div>`:''}
+ ${boss()?`<div class="card scroll"><b>Employees</b><table><tr><th>Name</th><th>Role</th><th>Status</th><th class="n">Sales (month)</th><th class="n">Hours</th><th></th></tr>${D.st.map(e=>{const on=D.at.some(a=>a.user_id==e.id&&!a.t_out);return`<tr><td><b>${esc(e.name)}</b><br><span class="mut">${esc(e.email)}</span></td><td>${RL[e.role]}</td><td><span class="tag ${!e.active?'low':on?'ok':''}">${!e.active?'Needs approval':on?'On shift':'Off'}</span></td><td class="n">${fmt((D.sm?.staff_month||{})[e.id]||0)}</td><td class="n">${hrs(e.id).toFixed(1)}</td><td>${isA?`<button class="btn g s" onclick="empDlg('${e.id}')">${e.active?'Edit':'Approve'}</button>`:''}</td></tr>`}).join('')}</table></div>`:''}
  <div class="card scroll"><b>Attendance</b><table><tr><th>Employee</th><th>In</th><th>Out</th></tr>${att.map(a=>`<tr><td>${esc(nm(a.user_id))}</td><td>${dt(a.t_in)}</td><td>${a.t_out?dt(a.t_out):'On shift'}</td></tr>`).join('')||'<tr><td class="mut">No shifts yet.</td></tr>'}</table></div>`}
 async function clock(){const o=D.at.find(a=>a.user_id==ME.id&&!a.t_out);try{o?await run(sb.from('attendance').update({t_out:new Date().toISOString()}).eq('id',o.id)):await run(sb.from('attendance').insert({}));await load();render()}catch(e){toast(e.message)}}
 function empDlg(id){const e=D.st.find(x=>x.id==id);
@@ -218,8 +218,8 @@ function empDlg(id){const e=D.st.find(x=>x.id==id);
  await run(sb.from('staff').update({name:$('#e_n').value.trim()||e.name,role:r,phone:$('#e_p').value,active:a}).eq('id',id));log('Updated employee '+e.name)},e.active?'Save':'Approve')}
 /* ---------- reports ---------- */
 function rep(){
- const s30=D.sa.filter(s=>new Date(s.ts)>=Date.now()-30*864e5);
- return`<div class="grid"><div class="card"><div class="k">30-day sales</div><div class="v">${fmt(s30.reduce((a,s)=>a+s.total,0))}</div></div><div class="card"><div class="k">30-day profit</div><div class="v">${fmt(s30.reduce((a,s)=>a+profit(s.id),0))}</div></div><div class="card"><div class="k">Transactions</div><div class="v">${s30.length}</div></div></div>
+ const S=D.sm||{},M=S.m30||{total:0,n:0};
+ return`<div class="grid"><div class="card"><div class="k">30-day sales</div><div class="v">${fmt(M.total)}</div></div><div class="card"><div class="k">30-day profit</div><div class="v">${fmt(S.m30_profit)}</div></div><div class="card"><div class="k">Transactions</div><div class="v">${M.n}</div></div></div>
  <div class="bar"><button class="btn g" onclick="csv()">Export stock CSV</button></div>
  <div class="two"><div class="card scroll"><b>Recent sales</b><table>${D.sa.slice(0,25).map(s=>`<tr><td>#${s.id}</td><td>${dt(s.ts)}</td><td class="n">${fmt(s.total)}</td><td class="hm">${esc(nm(s.uid))}</td><td>${boss()?`<button class="btn g s" onclick="reprint(${s.id})">Receipt</button>`:''}</td></tr>`).join('')||'<tr><td class="mut">No sales yet.</td></tr>'}</table></div>
  <div class="card scroll"><b>Stock movements</b><table>${D.mv.slice(0,40).map(m=>`<tr><td>${dt(m.ts)}</td><td>${th(P(m.product_id)?.photo)}${esc(P(m.product_id)?.name||'Removed item')}</td><td class="n" style="color:var(${m.qty>0?'--ok':'--bad'})">${m.qty>0?'+':''}${m.qty}</td><td class="mut">${m.photo?th(m.photo):''}${esc(m.note)} \u00b7 ${esc(nm(m.uid))}</td></tr>`).join('')||'<tr><td class="mut">Nothing yet.</td></tr>'}</table></div></div>`}
