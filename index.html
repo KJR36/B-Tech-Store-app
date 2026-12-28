@@ -47,6 +47,8 @@ dialog::backdrop{background:#0008}dialog h3{margin:0 0 6px}
 pre{white-space:pre-wrap;background:var(--bg);padding:10px;border-radius:8px;font-size:13px}
 .ic,.fab{display:none}.nocost .hm{display:none}.login{max-width:380px;margin:8vh auto}
 #toast{display:none;position:fixed;left:12px;right:12px;bottom:90px;z-index:50;background:var(--bad);color:#fff;padding:10px 14px;border-radius:10px;font-weight:600}
+.th{width:44px;height:44px;border-radius:8px;object-fit:cover;background:var(--chip);vertical-align:middle;margin-right:8px;cursor:zoom-in;flex:none}.th.ph{display:inline-flex;align-items:center;justify-content:center;font-size:18px;cursor:default}
+.pick img{width:100%;height:84px;object-fit:cover;border-radius:6px;margin-bottom:4px}
 @media(max-width:700px){
 nav{position:fixed;left:0;right:0;bottom:0;z-index:20;justify-content:space-around;padding:6px 4px calc(6px + env(safe-area-inset-bottom,0px));border-top:1px solid var(--br);border-bottom:0;overflow:visible}
 nav button{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;padding:6px 2px}
@@ -65,7 +67,7 @@ dialog{width:100vw;max-width:100vw;margin:auto 0 0;border-radius:16px 16px 0 0}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script>
 // Optional: paste your Supabase project URL and anon public key here so every phone connects automatically.
-const CFG0={url:'https://svqupxxehqbtesqcupnl.supabase.co',key:'sb_publishable_UQFUythP-Eyxv8StnJ62dg_eRlwSN5m'};
+const CFG0={url:'',key:''};
 const $=q=>document.querySelector(q);
 const fmt=n=>Math.round(n||0).toLocaleString('fr-FR')+' FCFA';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -81,11 +83,15 @@ const rpc=async(f,a)=>{const{data,error}=await sb.rpc(f,a);if(error)throw error;
 const run=async q=>{const{data,error}=await q;if(error)throw error;return data};
 const log=a=>sb.from('audit').insert({action:a});
 function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';setTimeout(()=>t.style.display='none',5000)}
+const th=(u,z=1)=>u?`<img class="th" src="${esc(u)}" loading=lazy alt="" ${z?`onclick="zoom('${esc(u)}')"`:''}>`:'<span class="th ph">\ud83d\udcf7</span>';
+function zoom(u){modal(`<img src="${esc(u)}" style="width:100%;border-radius:10px" alt="">`)}
+function shrink(f){return new Promise((ok,no)=>{const i=new Image();i.onload=()=>{const k=Math.min(1,900/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=Math.round(i.width*k);c.height=Math.round(i.height*k);c.getContext('2d').drawImage(i,0,0,c.width,c.height);c.toBlob(b=>b?ok(b):no(new Error('Could not read the photo')),'image/jpeg',.8)};i.onerror=()=>no(new Error('Could not read the photo'));i.src=URL.createObjectURL(f)})}
+async function upload(sel){const f=$(sel)?.files[0];if(!f)return'';const b=await shrink(f),n=crypto.randomUUID()+'.jpg';const{error}=await sb.storage.from('product-photos').upload(n,b,{contentType:'image/jpeg'});if(error)throw error;return sb.storage.from('product-photos').getPublicUrl(n).data.publicUrl}
 function theme(){const r=document.documentElement;r.dataset.theme=getComputedStyle(r).colorScheme==='dark'?'light':'dark'}
 function modal(html,ok,label){
  $('#dc').innerHTML=html+`<div class="row" style="margin-top:14px"><button class="btn g" onclick="$('#dlg').close()">Close</button>${ok?`<button class="btn" id=okb>${label||'Save'}</button>`:''}</div>`;
  if(ok)$('#okb').onclick=async()=>{const b=$('#okb');b.disabled=true;try{if(await ok()!==false){$('#dlg').close();await load();render()}}catch(e){toast(e.message||'Something went wrong')}b.disabled=false};
- $('#dlg').showModal()}
+ if(!$('#dlg').open)$('#dlg').showModal()}
 /* ---------- start, sign in, load ---------- */
 function cfg(){return{url:CFG0.url||localStorage.getItem('sbu')||'',key:CFG0.key||localStorage.getItem('sbk')||''}}
 async function init(){
@@ -141,7 +147,7 @@ function dash(){
  <div class="card"><div class="k">Today\u2019s sales</div><div class="v">${fmt(td.reduce((a,s)=>a+s.total,0))}</div><div class="mut">${td.length} sales \u00b7 profit ${fmt(td.reduce((a,s)=>a+profit(s.id),0))}</div></div>
  <div class="card"><div class="k">Needs restock</div><div class="v" style="color:${L.length?'var(--bad)':'var(--ok)'}">${L.length}</div></div></div>
  <div class="two"><div class="card"><b>Sales, last 7 days</b><div class="chart" style="margin-top:12px">${days.map(x=>`<div><i style="height:${x.v/mx*90}px"></i>${x.l}</div>`).join('')}</div></div>
- <div class="card"><b>Low and out of stock</b>${L.length?`<div class="scroll"><table>${L.map(p=>`<tr><td>${esc(p.name)}</td><td><span class="tag ${p.qty?'low':'out'}">${p.qty} left</span></td><td class="n">min ${p.min}</td></tr>`).join('')}</table></div><p><a class="btn s" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent((D.cfg.shop||'B-Tech')+' restock list:\n'+L.map(p=>`- ${p.name}: have ${p.qty}`).join('\n'))}">Share restock list on WhatsApp</a></p>`:'<p class="mut">Everything is above its reorder level.</p>'}</div></div>`}
+ <div class="card"><b>Low and out of stock</b>${L.length?`<div class="scroll"><table>${L.map(p=>`<tr><td>${th(p.photo)}${esc(p.name)}</td><td><span class="tag ${p.qty?'low':'out'}">${p.qty} left</span></td><td class="n">min ${p.min}</td></tr>`).join('')}</table></div><p><a class="btn s" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent((D.cfg.shop||'B-Tech')+' restock list:\n'+L.map(p=>`- ${p.name}: have ${p.qty}`).join('\n'))}">Share restock list on WhatsApp</a></p>`:'<p class="mut">Everything is above its reorder level.</p>'}</div></div>`}
 /* ---------- stock ---------- */
 function stock(){
  const cats=[...new Set(D.p.map(p=>p.cat))],q=flt.q.toLowerCase();
@@ -149,16 +155,18 @@ function stock(){
  return`<div class="bar"><input placeholder="Search name, SKU or IMEI" value="${esc(flt.q)}" oninput="flt.q=this.value;keep(this)"><select onchange="flt.cat=this.value;render()"><option value="">All categories</option>${cats.map(c=>`<option ${flt.cat==c?'selected':''}>${esc(c)}</option>`).join('')}</select>
  <label style="margin:0;display:flex;gap:6px;align-items:center;width:auto"><input type="checkbox" style="width:auto" ${flt.low?'checked':''} onchange="flt.low=this.checked;render()">Low only</label>${can()?'<button class="btn" onclick="prodDlg()">+ Product</button>':''}</div>
  <div class="card scroll"><table><tr><th>Product</th><th class="hm">Category</th><th class="n">Qty</th><th class="n hm">Cost</th><th class="n">Price</th><th></th></tr>
- ${Lst.map(p=>`<tr><td><b>${esc(p.name)}</b><br><span class="mut">${esc(p.sku)}${p.tracked?' \u00b7 IMEI tracked':''}</span></td><td class="hm">${esc(p.cat)}</td><td class="n"><span class="tag ${p.qty<=0?'out':low(p)?'low':'ok'}">${p.qty}</span></td><td class="n hm">${p.cost==null?'':fmt(p.cost)}</td><td class="n">${fmt(p.price)}</td>
+ ${Lst.map(p=>`<tr><td><div style="display:flex;align-items:center">${th(p.photo)}<span><b>${esc(p.name)}</b><br><span class="mut">${esc(p.sku)}${p.tracked?' \u00b7 IMEI tracked':''}</span></span></div></td><td class="hm">${esc(p.cat)}</td><td class="n"><span class="tag ${p.qty<=0?'out':low(p)?'low':'ok'}">${p.qty}</span></td><td class="n hm">${p.cost==null?'':fmt(p.cost)}</td><td class="n">${fmt(p.price)}</td>
  <td class="n">${can()?`<button class="btn g s" onclick="stockDlg('${p.id}')">Stock</button> <button class="btn g s" onclick="prodDlg('${p.id}')">Edit</button>`:''}</td></tr>`).join('')||'<tr><td colspan="6" class="mut">No products yet.</td></tr>'}</table></div>`}
 function prodDlg(id){
  const p=id?P(id):{name:'',sku:'',cat:'Accessories',cost:0,price:0,min:3,supplier:''};
  modal(`<h3>${id?'Edit':'New'} product</h3><label>Name<input id=f_n value="${esc(p.name)}"></label><div class="row"><label>SKU / barcode<input id=f_s value="${esc(p.sku)}"></label><label>Category<input id=f_c value="${esc(p.cat)}"></label></div>
  <div class="row"><label>Cost (FCFA)<input id=f_co type=number value="${p.cost||0}"></label><label>Price (FCFA)<input id=f_p type=number value="${p.price}"></label></div>
  <div class="row"><label>Reorder level<input id=f_m type=number value="${p.min}"></label><label>Supplier<input id=f_u value="${esc(p.supplier)}"></label></div>
+ <label>Photo of the item (camera or gallery)<input id=f_ph type=file accept="image/*"></label>${p.photo?`<p>${th(p.photo,0)}<span class="mut">Current photo. Choose a new one to replace it.</span></p>`:''}
  ${id?`<p><button class="btn r s" id=delb onclick="delP('${id}')">Remove product</button></p>`:`<label style="display:flex;gap:6px;align-items:center"><input type=checkbox id=f_sn style="width:auto">Track each unit by IMEI / serial</label><label>Opening stock (quantity, or IMEIs one per line)<textarea id=f_q rows=3></textarea></label>`}`,async()=>{
  const name=$('#f_n').value.trim();if(!name)return false;
  const v={name,sku:$('#f_s').value.trim()||'SKU-'+Date.now().toString(36),cat:$('#f_c').value.trim()||'General',price:+$('#f_p').value,min:+$('#f_m').value,supplier:$('#f_u').value.trim()},cost=+$('#f_co').value;
+ const ph=await upload('#f_ph');if(ph)v.photo=ph;
  if(id){await run(sb.from('products').update(v).eq('id',id));await run(sb.from('costs').upsert({product_id:id,cost}))}
  else{v.tracked=$('#f_sn').checked;const[row]=await run(sb.from('products').insert(v).select());await run(sb.from('costs').insert({product_id:row.id,cost}));
   const t=$('#f_q').value,im=v.tracked?lines(t):[],q=v.tracked?im.length:parseInt(t)||0;
@@ -167,18 +175,18 @@ function prodDlg(id){
 async function delP(id){const b=$('#delb');if(!b.dataset.s){b.dataset.s=1;b.textContent='Tap again to confirm';return}
  try{await run(sb.from('products').update({active:false}).eq('id',id));log('Removed product '+P(id).name);$('#dlg').close();await load();render()}catch(e){toast(e.message)}}
 function stockDlg(id){const p=P(id);
- modal(`<h3>${esc(p.name)}</h3><p class="mut">On hand: ${p.qty}</p><label>Action<select id=m_a onchange="$('#m_c').style.display=this.value=='in'?'':'none'"><option value=in>Receive stock</option><option value=out>Remove (damage, loss, return to supplier)</option>${p.tracked?'':'<option value=set>Set counted quantity (stock take)</option>'}</select></label>
- ${p.tracked?'<label>IMEIs / serials, one per line<textarea id=m_s rows=5></textarea></label>':'<label>Quantity<input id=m_q type=number min=0></label>'}<label id=m_c>Unit cost (FCFA)<input id=m_k type=number value="${p.cost||0}"></label><label>Note<input id=m_n></label>
+ modal(`<h3 style="display:flex;align-items:center">${th(p.photo,0)}${esc(p.name)}</h3><p class="mut">On hand: ${p.qty}</p><label>Action<select id=m_a onchange="$('#m_c').style.display=this.value=='in'?'':'none'"><option value=in>Receive stock</option><option value=out>Remove (damage, loss, return to supplier)</option>${p.tracked?'':'<option value=set>Set counted quantity (stock take)</option>'}</select></label>
+ ${p.tracked?'<label>IMEIs / serials, one per line<textarea id=m_s rows=5></textarea></label>':'<label>Quantity<input id=m_q type=number min=0></label>'}<label id=m_c>Unit cost (FCFA)<input id=m_k type=number value="${p.cost||0}"></label><label>Photo of what is coming in or going out (optional)<input id=m_ph type=file accept="image/*"></label><label>Note<input id=m_n></label>
  ${p.tracked&&p.imeis.length?`<details><summary class="mut">Units in stock (${p.imeis.length})</summary><pre>${p.imeis.map(esc).join('\n')}</pre></details>`:''}`,async()=>{
  const a=$('#m_a').value,im=p.tracked?lines($('#m_s').value):[],q=p.tracked?im.length:Math.max(0,parseInt($('#m_q').value)||0);
  if(!q&&a!='set')return false;
- await rpc('adjust_stock',{p_product:id,p_kind:a,p_qty:q,p_imeis:im,p_cost:a=='in'?+$('#m_k').value:0,p_note:$('#m_n').value||'Manual'})})}
+ await rpc('adjust_stock',{p_product:id,p_kind:a,p_qty:q,p_imeis:im,p_cost:a=='in'?+$('#m_k').value:0,p_note:$('#m_n').value||'Manual',p_photo:await upload('#m_ph')})})}
 /* ---------- sell ---------- */
 function sell(){
  const tot=C.reduce((a,l)=>a+l.qty*l.price,0),q=flt.sq.toLowerCase();
  return`${C.length?`<button class="fab" onclick="document.getElementById('cart').scrollIntoView({behavior:'smooth'})">Cart (${C.length}) \u00b7 ${fmt(tot)}</button>`:''}<div class="two"><div class="card"><b>Products</b><div class="bar" style="margin-top:8px"><input placeholder="Search or scan barcode / IMEI" value="${esc(flt.sq)}" oninput="flt.sq=this.value;keep(this)" onkeydown="if(event.key=='Enter')scan(this.value)"></div>
- <div class="pick">${D.p.filter(p=>!q||(p.name+p.sku+p.imeis.join(' ')).toLowerCase().includes(q)).map(p=>`<button ${p.qty>0?'':'disabled'} onclick="addC('${p.id}')">${esc(p.name)}<small>${fmt(p.price)} \u00b7 ${p.qty} in stock</small></button>`).join('')}</div></div>
- <div class="card" id="cart"><b>Cart</b>${C.length?`<table>${C.map((l,i)=>{const p=P(l.pid);return`<tr><td>${esc(p.name)}${l.imei?`<br><span class="mut">${esc(l.imei)}</span>`:''}</td><td><input type=number min=1 max=${p.qty} value="${l.qty}" ${l.imei?'disabled':''} style="width:64px" onchange="C[${i}].qty=Math.min(${p.qty},Math.max(1,+this.value||1));render()"></td><td><input type=number value="${l.price}" ${boss()?'':'disabled'} style="width:96px" onchange="C[${i}].price=+this.value||0;render()"></td><td><button class="btn g s" onclick="C.splice(${i},1);render()">\u2715</button></td></tr>`}).join('')}</table>
+ <div class="pick">${D.p.filter(p=>!q||(p.name+p.sku+p.imeis.join(' ')).toLowerCase().includes(q)).map(p=>`<button ${p.qty>0?'':'disabled'} onclick="addC('${p.id}')">${p.photo?`<img src="${esc(p.photo)}" loading=lazy alt="">`:''}${esc(p.name)}<small>${fmt(p.price)} \u00b7 ${p.qty} in stock</small></button>`).join('')}</div></div>
+ <div class="card" id="cart"><b>Cart</b>${C.length?`<table>${C.map((l,i)=>{const p=P(l.pid);return`<tr><td>${th(p.photo,0)}${esc(p.name)}${l.imei?`<br><span class="mut">${esc(l.imei)}</span>`:''}</td><td><input type=number min=1 max=${p.qty} value="${l.qty}" ${l.imei?'disabled':''} style="width:64px" onchange="C[${i}].qty=Math.min(${p.qty},Math.max(1,+this.value||1));render()"></td><td><input type=number value="${l.price}" ${boss()?'':'disabled'} style="width:96px" onchange="C[${i}].price=+this.value||0;render()"></td><td><button class="btn g s" onclick="C.splice(${i},1);render()">\u2715</button></td></tr>`}).join('')}</table>
  <h2 style="margin:10px 0">${fmt(tot)}</h2><div class="row"><label>Customer<input id=cn></label><label>Phone (WhatsApp)<input id=cp inputmode=tel></label></div><label>Payment<select id=pm><option>Cash</option><option>MTN MoMo</option><option>Orange Money</option><option>Bank transfer</option></select></label><p><button class="btn" onclick="checkout(this)">Complete sale</button></p>`:'<p class="mut">Tap a product to add it.</p>'}</div></div>`}
 function scan(v){v=v.trim();const p=D.p.find(p=>p.sku==v||p.imeis.includes(v));if(p){addC(p.id,p.imeis.includes(v)?v:null);flt.sq='';render()}}
 function addC(id,imei){const p=P(id);
@@ -214,7 +222,7 @@ function rep(){
  return`<div class="grid"><div class="card"><div class="k">30-day sales</div><div class="v">${fmt(s30.reduce((a,s)=>a+s.total,0))}</div></div><div class="card"><div class="k">30-day profit</div><div class="v">${fmt(s30.reduce((a,s)=>a+profit(s.id),0))}</div></div><div class="card"><div class="k">Transactions</div><div class="v">${s30.length}</div></div></div>
  <div class="bar"><button class="btn g" onclick="csv()">Export stock CSV</button></div>
  <div class="two"><div class="card scroll"><b>Recent sales</b><table>${D.sa.slice(0,25).map(s=>`<tr><td>#${s.id}</td><td>${dt(s.ts)}</td><td class="n">${fmt(s.total)}</td><td class="hm">${esc(nm(s.uid))}</td><td>${boss()?`<button class="btn g s" onclick="reprint(${s.id})">Receipt</button>`:''}</td></tr>`).join('')||'<tr><td class="mut">No sales yet.</td></tr>'}</table></div>
- <div class="card scroll"><b>Stock movements</b><table>${D.mv.slice(0,40).map(m=>`<tr><td>${dt(m.ts)}</td><td>${esc(P(m.product_id)?.name||'Removed item')}</td><td class="n" style="color:var(${m.qty>0?'--ok':'--bad'})">${m.qty>0?'+':''}${m.qty}</td><td class="mut">${esc(m.note)} \u00b7 ${esc(nm(m.uid))}</td></tr>`).join('')||'<tr><td class="mut">Nothing yet.</td></tr>'}</table></div></div>`}
+ <div class="card scroll"><b>Stock movements</b><table>${D.mv.slice(0,40).map(m=>`<tr><td>${dt(m.ts)}</td><td>${th(P(m.product_id)?.photo)}${esc(P(m.product_id)?.name||'Removed item')}</td><td class="n" style="color:var(${m.qty>0?'--ok':'--bad'})">${m.qty>0?'+':''}${m.qty}</td><td class="mut">${m.photo?th(m.photo):''}${esc(m.note)} \u00b7 ${esc(nm(m.uid))}</td></tr>`).join('')||'<tr><td class="mut">Nothing yet.</td></tr>'}</table></div></div>`}
 function reprint(id){const s=D.sa.find(x=>x.id==id);receipt({id,ts:new Date(s.ts),total:s.total,pay:s.pay,phone:s.phone,by:nm(s.uid),items:D.si.filter(i=>i.sale_id==id).map(i=>({name:P(i.product_id)?.name||'Item',qty:i.qty,price:i.price,imei:i.imei}))})}
 function csv(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([['SKU,Name,Category,Qty,Cost,Price,Reorder'].concat(D.p.map(p=>[p.sku,p.name,p.cat,p.qty,p.cost??'',p.price,p.min].map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(','))).join('\n')],{type:'text/csv'}));a.download='btech-stock.csv';a.click()}
 /* ---------- admin ---------- */
